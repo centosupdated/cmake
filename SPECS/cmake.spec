@@ -13,7 +13,7 @@
 
 Name:           cmake
 Version:        2.8.11
-Release:        2%{?dist}
+Release:        4%{?dist}
 Summary:        Cross-platform make system
 
 Group:          Development/Tools
@@ -199,6 +199,12 @@ update-mime-database %{_datadir}/mime &> /dev/null || :
 
 
 %changelog
+* Fri Jan 24 2014 Daniel Mach <dmach@redhat.com> - 2.8.11-4
+- Mass rebuild 2014-01-24
+
+* Fri Dec 27 2013 Daniel Mach <dmach@redhat.com> - 2.8.11-3
+- Mass rebuild 2013-12-27
+
 * Thu Jul 25 2013 Petr Machata <pmachata@redhat.com> - 2.8.11-2
 - Pass -fno-strict-aliasing to cm_sha2.c to avoid strict aliasing
   problems that GCC warns about.
