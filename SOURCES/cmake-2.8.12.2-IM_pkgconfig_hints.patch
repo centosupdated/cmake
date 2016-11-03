@@ -1,6 +1,6 @@
-diff -up cmake-2.8.11-rc1/Modules/FindImageMagick.cmake.IM_pkgconfig_hints cmake-2.8.11-rc1/Modules/FindImageMagick.cmake
---- cmake-2.8.11-rc1/Modules/FindImageMagick.cmake.IM_pkgconfig_hints	2013-03-14 13:10:40.000000000 -0500
-+++ cmake-2.8.11-rc1/Modules/FindImageMagick.cmake	2013-03-18 09:18:09.453420248 -0500
+diff -Nrup a/Modules/FindImageMagick.cmake b/Modules/FindImageMagick.cmake
+--- a/Modules/FindImageMagick.cmake	2014-01-16 12:15:08.000000000 -0500
++++ b/Modules/FindImageMagick.cmake	2016-02-29 23:07:06.439208172 -0500
 @@ -69,17 +69,24 @@
  # (To distribute this file outside of CMake, substitute the full
  #  License text for the above reference.)
@@ -24,9 +24,9 @@ diff -up cmake-2.8.11-rc1/Modules/FindImageMagick.cmake.IM_pkgconfig_hints cmake
 +      ${PC_${component}_INCLUDEDIR}
 +      ${PC_${component}_INCLUDE_DIRS}
      PATH_SUFFIXES
-       ImageMagick
+       ImageMagick ImageMagick-6
      DOC "Path to the ImageMagick include dir."
-@@ -88,6 +95,9 @@ function(FIND_IMAGEMAGICK_API component
+@@ -88,6 +95,9 @@ function(FIND_IMAGEMAGICK_API component 
      NAMES ${ARGN}
      PATHS
        "[HKEY_LOCAL_MACHINE\\SOFTWARE\\ImageMagick\\Current;BinPath]/lib"
