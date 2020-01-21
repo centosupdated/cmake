@@ -63,7 +63,7 @@
 
 Name:           %{orig_name}%{?name_suffix}
 Version:        %{major_version}.%{minor_version}.4
-Release:        3%{?relsuf}%{?dist}
+Release:        4%{?relsuf}%{?dist}
 Summary:        Cross-platform make system
 
 # most sources are BSD
@@ -97,6 +97,11 @@ Patch102:       %{name}-mingw-dl.patch
 # FindLibUV: Also check uv/version.h for version detection
 # https://gitlab.kitware.com/cmake/cmake/merge_requests/2169
 Patch103: cmake-libuv-location.patch
+
+# https://bugzilla.redhat.com/show_bug.cgi?id=1749463
+# https://gitlab.kitware.com/cmake/cmake/issues/18349
+Patch104: 0001-FindMPI-Restore-MPI_-LANG-_COMPILE_FLAGS-as-a-comman.patch
+Patch105: 0001-FindMPI-Restore-MPI_-LANG-_COMPILE_FLAGS-and-MPI_-LA.patch
 
 # Patch for renaming on EPEL
 %if 0%{?name_suffix:1}
@@ -412,7 +417,9 @@ mv -f Modules/FindLibArchive.cmake Modules/FindLibArchive.disabled
 pushd build
 #CMake.FileDownload, CTestTestUpload, and curl require internet access
 # RunCMake.CPack_RPM is broken if disttag contains "+", bug #1499151
-NO_TEST="CMake.FileDownload|CTestTestUpload|curl|RunCMake.CPack_RPM"
+# CPackComponentsForAll-RPM-IgnoreGroup fails on RHEL8
+# https://gitlab.kitware.com/cmake/cmake/issues/19983
+NO_TEST="CMake.FileDownload|CTestTestUpload|curl|RunCMake.CPack_RPM|CPackComponentsForAll-RPM-IgnoreGroup"
 # RunCMake.File_Generate fails on S390X
 %ifarch s390x
 NO_TEST="$NO_TEST|RunCMake.File_Generate"
@@ -509,6 +516,9 @@ update-mime-database %{?fedora:-n} %{_datadir}/mime &> /dev/null || :
 
 
 %changelog
+* Wed Nov 27 2019 Tom Stellard <tstellar@redhat.com> - 3.11.4-4
+- Fix bug with mpi detection
+
 * Sat Aug  4 2018 Florian Weimer <fweimer@redhat.com> - 3.11.4-3
 - Adjust to new libuv header location (#1611710)
 
