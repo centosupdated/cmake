@@ -63,7 +63,7 @@
 
 Name:           %{orig_name}%{?name_suffix}
 Version:        %{major_version}.%{minor_version}.4
-Release:        4%{?relsuf}%{?dist}
+Release:        7%{?relsuf}%{?dist}
 Summary:        Cross-platform make system
 
 # most sources are BSD
@@ -102,6 +102,7 @@ Patch103: cmake-libuv-location.patch
 # https://gitlab.kitware.com/cmake/cmake/issues/18349
 Patch104: 0001-FindMPI-Restore-MPI_-LANG-_COMPILE_FLAGS-as-a-comman.patch
 Patch105: 0001-FindMPI-Restore-MPI_-LANG-_COMPILE_FLAGS-and-MPI_-LA.patch
+Patch106: 0001-Remove-usage-of-list-JOIN.patch
 
 # Patch for renaming on EPEL
 %if 0%{?name_suffix:1}
@@ -516,6 +517,15 @@ update-mime-database %{?fedora:-n} %{_datadir}/mime &> /dev/null || :
 
 
 %changelog
+* Tue Jan 28 2020 Tom Stellard <tstellar@redhat.com> - 3.11.4-7
+- Fix test case name in dist-git
+
+* Fri Jan 24 2020 Tom Stellard <tstellar@redhat.com> - 3.11.4-6
+- Correctly fix mpi detection
+
+* Thu Jan 23 2020 Tom Stellard <tstellar@redhat.com> - 3.11.4-5
+- Remove usage of list(JOIN) from previous fix
+
 * Wed Nov 27 2019 Tom Stellard <tstellar@redhat.com> - 3.11.4-4
 - Fix bug with mpi detection
 
