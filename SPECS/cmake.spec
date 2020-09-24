@@ -1,4 +1,5 @@
 # Do we add appdata-files?
+# consider conditional on whether %%_metainfodir is defined or not instead -- rex
 %if 0%{?fedora} || 0%{?rhel} > 7
 %bcond_without appdata
 %else
@@ -38,6 +39,9 @@
 %bcond_without sphinx
 %endif
 
+%bcond_without bundled_libarchive
+%bcond_without bundled_jsoncpp
+
 # Run tests
 %bcond_without test
 
@@ -50,8 +54,15 @@
 # Setup _pkgdocdir if not defined already
 %{!?_pkgdocdir:%global _pkgdocdir %{_docdir}/%{name}-%{version}}
 
+# Setup _vpath_builddir if not defined already
+%{!?_vpath_builddir:%global _vpath_builddir %{_target_platform}}
+
 %global major_version 3
-%global minor_version 11
+%global minor_version 18
+%global patch_version 2
+
+%global baserelease 7
+
 # Set to RC version if building RC, else %%{nil}
 #global rcsuf rc3
 %{?rcsuf:%global relsuf .%{rcsuf}}
@@ -62,8 +73,8 @@
 %global orig_name cmake
 
 Name:           %{orig_name}%{?name_suffix}
-Version:        %{major_version}.%{minor_version}.4
-Release:        7%{?relsuf}%{?dist}
+Version:        %{major_version}.%{minor_version}.%{patch_version}
+Release:        %{baserelease}%{?relsuf}%{?dist}
 Summary:        Cross-platform make system
 
 # most sources are BSD
@@ -73,44 +84,28 @@ Summary:        Cross-platform make system
 # exception granting redistribution under terms of your choice
 License:        BSD and MIT and zlib
 URL:            http://www.cmake.org
-Source0:        http://www.cmake.org/files/v%{major_version}.%{minor_version}/%{orig_name}-%{version}%{?versuf}.tar.gz
+Source0:        https://github.com/Kitware/CMake/archive/v%{version}/cmake-%{version}%{?rcver:%rcver}.tar.gz
 Source1:        %{name}-init.el
 Source2:        macros.%{name}
 # See https://bugzilla.redhat.com/show_bug.cgi?id=1202899
 Source3:        %{name}.attr
-Source4:        %{name}.prov.in
-Source5:        %{name}.req.in
+Source4:        %{name}.prov
+Source5:        %{name}.req
+Source6:        cmake%{?name_suffix}-gui.appdata.xml
 
 # Always start regular patches with numbers >= 100.
 # We need lower numbers for patches in compat package.
 # And this enables us to use %%autosetup
-#
-# Patch to fix RindRuby vendor settings
-# http://public.kitware.com/Bug/view.php?id=12965
-# https://bugzilla.redhat.com/show_bug.cgi?id=822796
-Patch100:       %{name}-findruby.patch
+
 # replace release flag -O3 with -O2 for fedora
 Patch101:       %{name}-fedora-flag_release.patch
 # Add dl to CMAKE_DL_LIBS on MINGW
 # https://gitlab.kitware.com/cmake/cmake/issues/17600
 Patch102:       %{name}-mingw-dl.patch
-# FindLibUV: Also check uv/version.h for version detection
-# https://gitlab.kitware.com/cmake/cmake/merge_requests/2169
-Patch103: cmake-libuv-location.patch
 
-# https://bugzilla.redhat.com/show_bug.cgi?id=1749463
-# https://gitlab.kitware.com/cmake/cmake/issues/18349
-Patch104: 0001-FindMPI-Restore-MPI_-LANG-_COMPILE_FLAGS-as-a-comman.patch
-Patch105: 0001-FindMPI-Restore-MPI_-LANG-_COMPILE_FLAGS-and-MPI_-LA.patch
-Patch106: 0001-Remove-usage-of-list-JOIN.patch
+# --zstd option requires tar >= 1.31
+Patch103:       0001-Remove-pax-zstd-test.patch
 
-# Patch for renaming on EPEL
-%if 0%{?name_suffix:1}
-Patch1:      %{name}-rename.patch
-%if 0%{?rhel} && 0%{?rhel} <= 6
-Patch2:      %{name}-libarchive3.patch
-%endif
-%endif
 
 BuildRequires:  coreutils
 BuildRequires:  findutils
@@ -130,28 +125,29 @@ BuildRequires:  libX11-devel
 BuildRequires:  ncurses-devel
 %endif
 %if %{with sphinx}
-%if %{with python3}
-BuildRequires:  %{_bindir}/sphinx-build-3
-%else
 BuildRequires:  %{_bindir}/sphinx-build
-%endif
 %endif
 %if %{without bootstrap}
 BuildRequires:  bzip2-devel
 BuildRequires:  curl-devel
 BuildRequires:  expat-devel
-%if 0%{?fedora} || 0%{?rhel} >= 7
+# Needed jsoncpp >= 1.4.1
+%if %{without bundled_jsoncpp}
+BuildRequires:  jsoncpp-devel
+%endif
+# Needed libarchive >= 3.3.3
+%if %{without bundled_libarchive}
 BuildRequires:  libarchive-devel
-%else
-BuildRequires:  libarchive3-devel
 %endif
 BuildRequires:  libuv-devel
 BuildRequires:  xz-devel
 BuildRequires:  zlib-devel
+BuildRequires:  libzstd-devel
 %endif
 %if %{with emacs}
 BuildRequires:  emacs
 %endif
+BuildRequires:  openssl-devel
 %if %{with rpm}
 %if %{with python3}
 %{!?python3_pkgversion: %global python3_pkgversion 3}
@@ -164,6 +160,7 @@ BuildRequires:  python2-devel
 %if %{with gui}
 %if 0%{?fedora} || 0%{?rhel} > 7
 BuildRequires: pkgconfig(Qt5Widgets)
+BuildRequires: libappstream-glib
 %else
 BuildRequires: pkgconfig(QtGui)
 %endif
@@ -179,15 +176,21 @@ Requires:       %{name}-data = %{version}-%{release}
 Requires:       %{name}-rpm-macros = %{version}-%{release}
 Requires:       %{name}-filesystem%{?_isa} = %{version}-%{release}
 
-# Provide the major version name
-Provides: %{orig_name}%{major_version} = %{version}-%{release}
-
 # Source/kwsys/MD5.c
 # see https://fedoraproject.org/wiki/Packaging:No_Bundled_Libraries
 Provides: bundled(md5-deutsch)
 
 # https://fedorahosted.org/fpc/ticket/555
 Provides: bundled(kwsys)
+
+%if %{with bundled_libarchive}
+Provides: bundled(libarchive) = 0:3.3.3
+%endif
+%if %{with bundled_jsoncpp}
+Provides: bundled(json-cpp) = 0:1.8.2
+%endif
+
+Conflicts: %{name}-doc < %{version}
 
 %description
 CMake is used to control the software compilation process using simple
@@ -208,6 +211,7 @@ Requires:       %{name}-rpm-macros = %{version}-%{release}
 Requires:       emacs-filesystem%{?_emacs_version: >= %{_emacs_version}}
 %endif
 %endif
+Requires:       vim-filesystem
 
 BuildArch:      noarch
 
@@ -218,6 +222,7 @@ This package contains common data-files for %{name}.
 %package        doc
 Summary:        Documentation for %{name}
 BuildArch:      noarch
+Conflicts: 	%{name} < %{version}
 
 %description    doc
 This package contains documentation for %{name}.
@@ -256,7 +261,8 @@ This package contains common RPM macros for %{name}.
 
 
 %prep
-%autosetup -n %{orig_name}-%{version}%{?versuf} -p 1
+%autosetup -n CMake-%{version}%{?versuf} -p1
+
 
 %if %{with rpm}
 %if %{with python3}
@@ -266,58 +272,61 @@ echo '#!%{__python3}' > %{name}.req
 echo '#!%{__python2}' > %{name}.prov
 echo '#!%{__python2}' > %{name}.req
 %endif
-cat %{SOURCE4} >> %{name}.prov
-cat %{SOURCE5} >> %{name}.req
+tail -n +2 %{SOURCE4} >> %{name}.prov
+tail -n +2 %{SOURCE5} >> %{name}.req
 %endif
 
 
 %build
-export CFLAGS="%{optflags}"
-export CXXFLAGS="%{optflags}"
-export LDFLAGS="%{?__global_ldflags}"
-mkdir build
-pushd build
-../bootstrap --prefix=%{_prefix} --datadir=/share/%{name} \
-             --docdir=/share/doc/%{name} --mandir=/share/man \
-             --%{?with_bootstrap:no-}system-libs \
-             --no-system-jsoncpp \
-             --no-system-librhash \
-             --parallel=`/usr/bin/getconf _NPROCESSORS_ONLN` \
-%if %{with sphinx}
-%if %{with python3}
-	     --sphinx-build=%{_bindir}/sphinx-build-3 \
-%endif
-             --sphinx-man --sphinx-html \
+%if 0%{?set_build_flags:1}
+%{set_build_flags}
 %else
-             --sphinx-build=%{_bindir}/false \
+CFLAGS="${CFLAGS:-%optflags}" ; export CFLAGS
+CXXFLAGS="${CXXFLAGS:-%optflags}" ; export CXXFLAGS
+FFLAGS="${FFLAGS:-%optflags%{?_fmoddir: -I%_fmoddir}}" ; export FFLAGS
+FCFLAGS="${FCFLAGS:-%optflags%{?_fmoddir: -I%_fmoddir}}" ; export FCFLAGS
+%{?__global_ldflags:LDFLAGS="${LDFLAGS:-%__global_ldflags}" ; export LDFLAGS ;}
 %endif
-             --%{!?with_gui:no-}qt-gui \
+SRCDIR="$(/usr/bin/pwd)"
+mkdir %{_vpath_builddir}
+pushd %{_vpath_builddir}
+$SRCDIR/bootstrap --prefix=%{_prefix} --datadir=/share/%{name} \
+                  --docdir=/share/doc/%{name} --mandir=/share/man \
+                  --%{?with_bootstrap:no-}system-libs \
+                  --no-system-librhash \
+%if %{with bundled_jsoncpp}
+                  --no-system-jsoncpp \
+%endif
+%if %{with bundled_libarchive}
+                  --no-system-libarchive \
+%endif
+                  --parallel=`/usr/bin/getconf _NPROCESSORS_ONLN` \
+%if %{with sphinx}
+                  --sphinx-man --sphinx-html \
+%else
+                  --sphinx-build=%{_bindir}/false \
+%endif
+                  --%{!?with_gui:no-}qt-gui \
 ;
-%make_build VERBOSE=1
+popd
+%make_build -C %{_vpath_builddir} VERBOSE=1
 
 
 %install
 mkdir -p %{buildroot}%{_pkgdocdir}
-%make_install -C build CMAKE_DOC_DIR=%{buildroot}%{_pkgdocdir}
+%make_install -C %{_vpath_builddir} CMAKE_DOC_DIR=%{buildroot}%{_pkgdocdir}
 find %{buildroot}%{_datadir}/%{name}/Modules -type f | xargs chmod -x
 [ -n "$(find %{buildroot}%{_datadir}/%{name}/Modules -name \*.orig)" ] &&
   echo "Found .orig files in %{_datadir}/%{name}/Modules, rebase patches" &&
   exit 1
-# Install major_version name links
-%{!?name_suffix:for f in ccmake cmake cpack ctest; do ln -s $f %{buildroot}%{_bindir}/${f}%{major_version}; done}
-# Install bash completion symlinks
-mkdir -p %{buildroot}%{_datadir}/bash-completion/completions
-for f in %{buildroot}%{_datadir}/%{name}/completions/*
-do
-  ln -s ../../%{name}/completions/$(basename $f) %{buildroot}%{_datadir}/bash-completion/completions
-done
+
 %if %{with emacs}
 # Install emacs cmake mode
 mkdir -p %{buildroot}%{_emacs_sitelispdir}/%{name}
 install -p -m 0644 Auxiliary/cmake-mode.el %{buildroot}%{_emacs_sitelispdir}/%{name}/%{name}-mode.el
 %{_emacs_bytecompile} %{buildroot}%{_emacs_sitelispdir}/%{name}/%{name}-mode.el
 mkdir -p %{buildroot}%{_emacs_sitestartdir}
-install -p -m 0644 %SOURCE1 %{buildroot}%{_emacs_sitestartdir}
+install -p -m 0644 %{SOURCE1} %{buildroot}%{_emacs_sitestartdir}
 %endif
 # RPM macros
 install -p -m0644 -D %{SOURCE2} %{buildroot}%{rpm_macros_dir}/macros.%{name}
@@ -365,35 +374,9 @@ desktop-file-install --delete-original \
 #
 # See http://www.freedesktop.org/software/appstream/docs/ for more details.
 #
-mkdir -p %{buildroot}%{_datadir}/appdata
-cat > %{buildroot}%{_datadir}/appdata/cmake-gui.appdata.xml <<EOF
-<?xml version="1.0" encoding="UTF-8"?>
-<!-- Copyright 2014 Ryan Lerch <rlerch@redhat.com> -->
-<!--
-EmailAddress: kitware@kitware.com
-SentUpstream: 2014-09-17
--->
-<application>
-  <id type="desktop">cmake-gui.desktop</id>
-  <metadata_license>CC0-1.0</metadata_license>
-  <name>CMake GUI</name>
-  <summary>Create new CMake projects</summary>
-  <description>
-    <p>
-      CMake is an open source, cross platform build system that can build, test,
-      and package software. CMake GUI is a graphical user interface that can
-      create and edit CMake projects.
-    </p>
-  </description>
-  <url type="homepage">http://www.cmake.org</url>
-  <screenshots>
-    <screenshot type="default">https://raw.githubusercontent.com/hughsie/fedora-appstream/master/screenshots-extra/CMake/a.png</screenshot>
-  </screenshots>
-  <!-- FIXME: change this to an upstream email address for spec updates
-  <updatecontact>someone_who_cares@upstream_project.org</updatecontact>
-   -->
-</application>
-EOF
+mkdir -p %{buildroot}%{_metainfodir}
+install -pm 644 %{SOURCE6} %{buildroot}%{_metainfodir}/
+appstream-util validate-relax --nonet %{buildroot}%{_metainfodir}/*.appdata.xml
 %endif
 %endif
 
@@ -415,24 +398,28 @@ find %{buildroot}%{_bindir} -type f -or -type l -or -xtype l | \
 %if 0%{?rhel} && 0%{?rhel} <= 6
 mv -f Modules/FindLibArchive.cmake Modules/FindLibArchive.disabled
 %endif
-pushd build
-#CMake.FileDownload, CTestTestUpload, and curl require internet access
-# RunCMake.CPack_RPM is broken if disttag contains "+", bug #1499151
-# CPackComponentsForAll-RPM-IgnoreGroup fails on RHEL8
-# https://gitlab.kitware.com/cmake/cmake/issues/19983
-NO_TEST="CMake.FileDownload|CTestTestUpload|curl|RunCMake.CPack_RPM|CPackComponentsForAll-RPM-IgnoreGroup"
-# RunCMake.File_Generate fails on S390X
+pushd %{_vpath_builddir}
+# CTestTestUpload require internet access
+# CPackComponentsForAll-RPM-IgnoreGroup failing wih rpm 4.15 - https://gitlab.kitware.com/cmake/cmake/issues/19983
+NO_TEST="CTestTestUpload|CPackComponentsForAll-RPM-IgnoreGroup"
+# kwsys.testProcess-{4,5} are flaky on s390x.
 %ifarch s390x
-NO_TEST="$NO_TEST|RunCMake.File_Generate"
+NO_TEST="$NO_TEST|kwsys.testProcess-4|kwsys.testProcess-5"
 %endif
-export NO_TEST
-bin/ctest%{?name_suffix} -V -E "$NO_TEST" %{?_smp_mflags}
+# RunCMake.PrecompileHeaders test uses precompiled file presumably compiled with different compiler
+# that one of RHEL8 (GCC-8.3.1). See https://bugzilla.redhat.com/show_bug.cgi?id=1721553#c4
+%if 0%{?rhel} && 0%{?rhel} > 7
+NO_TEST="$NO_TEST|RunCMake.PrecompileHeaders"
+%endif
+
+bin/ctest%{?name_suffix} %{?_smp_mflags} -V -E "$NO_TEST" --output-on-failure
+# Keep an eye on failing tests
+bin/ctest%{?name_suffix} %{?_smp_mflags} -V -R "$NO_TEST" --output-on-failure || :
 popd
 %if 0%{?rhel} && 0%{?rhel} <= 6
 mv -f Modules/FindLibArchive.disabled Modules/FindLibArchive.cmake
 %endif
 %endif
-
 
 %if %{with gui}
 %post gui
@@ -454,7 +441,6 @@ update-mime-database %{?fedora:-n} %{_datadir}/mime &> /dev/null || :
 /usr/bin/gtk-update-icon-cache %{_datadir}/icons/hicolor &>/dev/null || :
 %endif
 
-
 %files -f lib_files.mf
 %doc %dir %{_pkgdocdir}
 %license Copyright.txt*
@@ -474,18 +460,19 @@ update-mime-database %{?fedora:-n} %{_datadir}/mime &> /dev/null || :
 %if %{with emacs}
 %if 0%{?fedora} || 0%{?rhel} >= 7
 %{_emacs_sitelispdir}/%{name}
+%{_emacs_sitelispdir}/%{name}-mode.el
 %{_emacs_sitestartdir}/%{name}-init.el
 %else
 %{_emacs_sitelispdir}
 %{_emacs_sitestartdir}
 %endif
 %endif
+%{_datadir}/vim/vimfiles/indent/cmake.vim
+%{_datadir}/vim/vimfiles/syntax/cmake.vim
 
 
 %files doc
-# Pickup license-files from main-pkg's license-dir
-# If there's no license-dir they are picked up by %%doc previously
-%{?_licensedir:%license %{_datadir}/licenses/%{name}*}
+%license %{_datadir}/licenses/%{name}*
 %doc %{_pkgdocdir}
 
 
@@ -496,7 +483,7 @@ update-mime-database %{?fedora:-n} %{_datadir}/mime &> /dev/null || :
 %files gui
 %{_bindir}/%{name}-gui
 %if %{with appdata}
-%{_datadir}/appdata/*.appdata.xml
+%{_metainfodir}/*.appdata.xml
 %endif
 %{_datadir}/applications/%{name}-gui.desktop
 %{_datadir}/mime/packages
@@ -517,33 +504,163 @@ update-mime-database %{?fedora:-n} %{_datadir}/mime &> /dev/null || :
 
 
 %changelog
-* Tue Jan 28 2020 Tom Stellard <tstellar@redhat.com> - 3.11.4-7
-- Fix test case name in dist-git
+* Mon Sep 21 2020 sguelton@redhat.com - 3.18.2-7
+- Call update-desktop-database upon install
 
-* Fri Jan 24 2020 Tom Stellard <tstellar@redhat.com> - 3.11.4-6
-- Correctly fix mpi detection
+* Sat Sep 12 2020 sguelton@redhat.com - 3.18.2-6
+- Declare conflict with cmake due to license files
 
-* Thu Jan 23 2020 Tom Stellard <tstellar@redhat.com> - 3.11.4-5
-- Remove usage of list(JOIN) from previous fix
+* Fri Sep 11 2020 sguelton@redhat.com - 3.18.2-5
+- Declare conflict with cmake-doc due to license files
 
-* Wed Nov 27 2019 Tom Stellard <tstellar@redhat.com> - 3.11.4-4
-- Fix bug with mpi detection
+* Fri Sep 11 2020 sguelton@redhat.com - 3.18.2-4
+- Build on all arches
+- Restore license file location
+- Restore previous appdata name
 
-* Sat Aug  4 2018 Florian Weimer <fweimer@redhat.com> - 3.11.4-3
-- Adjust to new libuv header location (#1611710)
+* Fri Sep 11 2020 sguelton@redhat.com - 3.18.2-3
+- Fix bash-completion installation
+- keep license files in base location
 
-* Mon Jul 09 2018 Tom Stellard <tstellar@redhat.com> - 3.11.4-2
-- Use bundled librhash
+* Fri Sep 11 2020 sguelton@redhat.com - 3.18.2-2
+- Declare cmake vs old cmake-doc conflict
 
-* Fri Jul 06 2018 Tom Stellard <tsellar@redhat.com> 3.11.4-1
-- Update to 3.11.4
+* Thu Sep 10 2020 sguelton@redhat.com - 3.18.2-1
+- Update to cmake-3.18.2
 
-* Mon Jul 02 2018 Tom Stellard <tstellar@redhat.com> - 3.11.0-3
-- Use bundled jsoncpp
+* Tue Apr 28 2020 Björn Esser <besser82@fedoraproject.org> - 3.17.2-1
+- Update to cmake-3.17.2
 
-* Tue Jun 05 2018 Patsy Franklin <pfrankli@redhat.com> - 3.11.0-2
-- Choose correct version of python to use.  Require the correct
-  sphinx build depending on which python we choose. (#1583117)
+* Thu Apr 09 2020 Björn Esser <besser82@fedoraproject.org> - 3.17.1-1
+- Update to cmake-3.17.1
+
+* Tue Mar 24 2020 Rex Dieter <rdieter@fedoraproject.org> - 3.17.0-1
+- Update to cmake-3.17.0
+
+* Fri Mar 13 2020 Björn Esser <besser82@fedoraproject.org> - 3.17.0-0.4.rc3
+- Update to 3.17.0-rc3
+
+* Tue Mar 03 2020 Björn Esser <besser82@fedoraproject.org> - 3.17.0-0.3.rc2
+- Update to 3.17.0-rc2
+
+* Thu Feb 27 2020 Orion Poplawski <orion@nwra.com> - 3.17.0-0.2.rc1
+- Use python3 for rpm generators
+- Use lowercase names for cmake provides in generator (in addition to old names)
+
+* Mon Feb 17 2020 Björn Esser <besser82@fedoraproject.org> - 3.17.0-0.1.rc1
+- Update to 3.17.0-rc1
+
+* Wed Feb 05 2020 Björn Esser <besser82@fedoraproject.org> - 3.16.4-1
+- Update to 3.16.4
+
+* Tue Jan 28 2020 Fedora Release Engineering <releng@fedoraproject.org> - 3.16.3-2
+- Rebuilt for https://fedoraproject.org/wiki/Fedora_32_Mass_Rebuild
+
+* Wed Jan 22 2020 Björn Esser <besser82@fedoraproject.org> - 3.16.3-1
+- Update to 3.16.3
+
+* Wed Jan 15 2020 Björn Esser <besser82@fedoraproject.org> - 3.16.2-1
+- Update to 3.16.2
+- Use %%_vpath_builddir for out-of-tree build
+- Use %%set_build_flags to export build flags if available
+- Use %%set_build_flags inside macros.cmake if available
+
+* Tue Jan 14 2020 Miro Hrončok <mhroncok@redhat.com> - 3.16.1-2
+- FindPython: Add support for version 3.9
+
+* Sat Dec 14 2019 Björn Esser <besser82@fedoraproject.org> - 3.16.1-1
+- Update to 3.16.1
+- Re-enable test "kwsys.testProcess-5" on S390X
+
+* Tue Nov 26 2019 Björn Esser <besser82@fedoraproject.org> - 3.16.0-1
+- Update to 3.16.0
+- Exclude test "kwsys.testProcess-5" on S390X
+
+* Mon Nov 18 2019 Orion Poplawski <orion@nwra.com> - 3.16.0-0.1.rc4
+- Update to 3.16.0-rc4
+- Cleanup %%check
+
+* Thu Nov 14 2019 Björn Esser <besser82@fedoraproject.org> - 3.15.5-2
+- Rebuild (jsoncpp)
+- Exclude more tests failing on s390x
+
+* Wed Oct 30 2019 Orion Poplawski <orion@nwra.com> - 3.15.5-1
+- Update to 3.15.5
+
+* Wed Oct 16 2019 Orion Poplawski <orion@nwra.com> - 3.15.4-1
+- Update to 3.15.4
+
+* Mon Sep 30 2019 Orion Poplawski <orion@nwra.com> - 3.15.3-1
+- Update to 3.15.3
+
+* Wed Jul 24 2019 Fedora Release Engineering <releng@fedoraproject.org> - 3.14.5-4
+- Rebuilt for https://fedoraproject.org/wiki/Fedora_31_Mass_Rebuild
+
+* Wed Jul 03 2019 Björn Esser <besser82@fedoraproject.org> - 3.14.5-3
+- Rebuild (jsoncpp), qt5 enabled
+
+* Wed Jul 03 2019 Björn Esser <besser82@fedoraproject.org> - 3.14.5-2
+- Rebuild (jsoncpp), bootstrap without qt5
+- Ignore a test failing with rpm-4.15
+
+* Fri May 31 2019 Björn Esser <besser82@fedoraproject.org> - 3.14.5-1
+- 3.14.5
+
+* Tue May 14 2019 Björn Esser <besser82@fedoraproject.org> - 3.14.4-1
+- 3.14.4
+
+* Mon Apr 22 2019 Björn Esser <besser82@fedoraproject.org> - 3.14.3-1
+- 3.14.3
+
+* Fri Apr 12 2019 Björn Esser <besser82@fedoraproject.org> - 3.14.2-1
+- 3.14.2
+
+* Fri Mar 29 2019 Björn Esser <besser82@fedoraproject.org> - 3.14.1-1
+- 3.14.1
+
+* Thu Mar 28 2019 Rex Dieter <rdieter@fedoraproject.org> - 3.14.0-2
+- pull in upstream fix for conflict with ECM/FindFontConfig
+
+* Fri Mar 15 2019 Björn Esser <besser82@fedoraproject.org> - 3.14.0-1
+- 3.14.0
+
+* Sat Feb 2 2019 Orion Poplawski <orion@nwra.com> - 3.13.4-1
+- 3.13.4
+
+* Thu Jan 31 2019 Fedora Release Engineering <releng@fedoraproject.org> - 3.13.3-2
+- Rebuilt for https://fedoraproject.org/wiki/Fedora_30_Mass_Rebuild
+
+* Wed Jan 16 2019 Rex Dieter <rdieter@fedoraproject.org> - 3.13.3-1
+- 3.13.3
+
+* Fri Dec 14 2018 Rex Dieter <rdieter@fedoraproject.org> - 3.13.2-1
+- 3.13.2
+
+* Sat Dec 08 2018 Rex Dieter <rdieter@fedoraproject.org> - 3.13.1-2
+- macros.cmake: introduce %%_cmake_shared_libs macro
+
+* Wed Nov 28 2018 Rex Dieter <rdieter@fedoraproject.org> - 3.13.1-1
+- 3.13.1
+
+* Sat Sep 08 2018 Rex Dieter <rdieter@fedoraproject.org> - 3.12.2-1
+- Update to 3.12.2
+
+* Fri Aug 17 2018 Rex Dieter <rdieter@fedoraproject.org> - 3.12.1-1
+- Update to 3.12.1 (# 1614572)
+
+* Fri Jul 27 2018 Rex Dieter <rdieter@fedoraproject.org> - 3.12.0-1
+- Update to 3.12.0 (#1584925)
+- fixes libuv-related FTBFS (#1603661)
+- use %%_metainfodir
+
+* Thu Jul 12 2018 Fedora Release Engineering <releng@fedoraproject.org> - 3.11.2-3
+- Rebuilt for https://fedoraproject.org/wiki/Fedora_29_Mass_Rebuild
+
+* Tue Jun 19 2018 Miro Hrončok <mhroncok@redhat.com> - 3.11.2-2
+- Rebuilt for Python 3.7
+
+* Fri May 18 2018 Björn Esser <besser82@fedoraproject.org> - 3.11.2-1
+- Update to 3.11.2 (#1568630)
 
 * Thu Mar 29 2018 Björn Esser <besser82@fedoraproject.org> - 3.11.0-1
 - Update to 3.11.0 (#1536233)
