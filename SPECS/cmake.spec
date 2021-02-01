@@ -61,7 +61,7 @@
 %global minor_version 18
 %global patch_version 2
 
-%global baserelease 8
+%global baserelease 9
 
 # Set to RC version if building RC, else %%{nil}
 #global rcsuf rc3
@@ -504,6 +504,9 @@ update-mime-database %{?fedora:-n} %{_datadir}/mime &> /dev/null || :
 
 
 %changelog
+* Mon Jan 25 2021 Tom Stellard <tstellar@redhat.com> - 3.18.2-9
+- Sync macros from Fedora
+
 * Wed Oct 28 2020 sguelton@redhat.com - 3.18.2-8
 - External libarchive dependency
 
