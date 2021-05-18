@@ -1,5 +1,9 @@
+#!/usr/bin/python3
 # -*- coding:utf-8 -*-
 #
+# Copyright (C) 2017 Björn Esser <besser82@fedoraproject.org>
+#
+# based on cmake.prov, which is
 # Copyright (C) 2015 Daniel Vrátil <dvratil@redhat.com>
 # Copyright (C) 2017 Daniel Vrátil <dvratil@fedoraproject.org>
 #
@@ -22,23 +26,31 @@
 
 import sys
 import re
-import glob
+import subprocess
 
 class CMakeParser:
     def __init__(self, filelist = None):
         if filelist == None:
             filelist = sys.stdin
 
+        has_module = False
+        is_arched = False
+
+        isa_suf = subprocess.check_output(["/usr/bin/rpm", "-E %{?_isa}"]).decode().strip()
+
         paths = map(lambda x: x.rstrip(), filelist.readlines())
         for path in paths:
             modulePath, cmakeModule, lowercase = self.parseCmakeModuleConfig(path)
             if modulePath and cmakeModule:
-                version = self.resolveCMakeModuleVersion(modulePath, cmakeModule, lowercase)
+                has_module = True
+                if re.match(".*/usr/lib(64)?/cmake/.*", modulePath):
+                    is_arched = True
 
-                if version:
-                    print("cmake(%s) = %s" % (cmakeModule, version))
-                else:
-                    print("cmake(%s)" % cmakeModule)
+        if has_module:
+            if is_arched:
+                print("cmake-filesystem%s" % isa_suf)
+            else:
+                print("cmake-filesystem")
 
 
     def parseCmakeModuleConfig(self, configFile):
@@ -53,22 +65,6 @@ class CMakeParser:
         else:
             return (None, None, False)
 
-    def resolveCMakeModuleVersion(self, modulePath, cmakeModule, lowercase):
-        versionFile = ("%s/%s-config-version.cmake" if lowercase else "%s/%sConfigVersion.cmake") % (modulePath, cmakeModule)
-        try:
-            f = open(versionFile, 'r')
-        except:
-            return None
-
-        for line in f:
-            line = line.strip()
-
-            # set(PACKAGE_VERSION <version>)
-            version = re.match(r"^set[\ ]*\([\ ]*PACKAGE_VERSION[\ ]+[\"]*([0-9\.]+)[\"]*[\ ]*[.]*\)", line)
-            if version:
-                return version.groups(1)[0]
-
-        return None
 
 if __name__ == "__main__":
     parser = CMakeParser()
