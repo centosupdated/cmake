@@ -48,6 +48,9 @@
 # Enable X11 tests
 %bcond_without X11_test
 
+# Do not build non-lto objects to reduce build time significantly.
+%global optflags %(echo '%{optflags}' | sed -e 's!-ffat-lto-objects!-fno-fat-lto-objects!g')
+
 # Place rpm-macros into proper location
 %global rpm_macros_dir %(d=%{_rpmconfigdir}/macros.d; [ -d $d ] || d=%{_sysconfdir}/rpm; echo $d)
 
@@ -58,14 +61,14 @@
 %{!?_vpath_builddir:%global _vpath_builddir %{_target_platform}}
 
 %global major_version 3
-%global minor_version 20
+%global minor_version 24
 # Set to RC version if building RC, else %%{nil}
-#global rcsuf rc1
+#global rcsuf %%{nil}
 %{?rcsuf:%global relsuf .%{rcsuf}}
 %{?rcsuf:%global versuf -%{rcsuf}}
 
 # For handling bump release by rpmdev-bumpspec and mass rebuild
-%global baserelease 4
+%global baserelease 1
 
 # Uncomment if building for EPEL
 #global name_suffix %%{major_version}
@@ -106,9 +109,6 @@ Patch101:       %{name}-fedora-flag_release.patch
 # Add dl to CMAKE_DL_LIBS on MINGW
 # https://gitlab.kitware.com/cmake/cmake/issues/17600
 Patch102:       %{name}-mingw-dl.patch
-# memory-hungry tests when building on koji builders with *lots* of cores
-# so limit it to some reasonable number (4)
-Patch103:       cmake-3.20-CPACK_THREADS.patch
 
 # Patch for renaming on EPEL
 %if 0%{?name_suffix:1}
@@ -145,7 +145,7 @@ Provides: bundled(jsoncpp)
 BuildRequires:  jsoncpp-devel
 %endif
 %if 0%{?fedora} || 0%{?rhel} >= 7
-BuildRequires:  libarchive-devel  >= 3.3.3
+BuildRequires:  libarchive-devel
 %else
 BuildRequires:  libarchive3-devel
 %endif
@@ -237,9 +237,6 @@ This package contains common data-files for %{name}.
 Summary:        Documentation for %{name}
 BuildArch:      noarch
 
-# license files moved from the doc package to main package.
-Conflicts:      %{name} <= 3.20.1
-
 %description    doc
 This package contains documentation for %{name}.
 
@@ -305,8 +302,10 @@ FCFLAGS="${FCFLAGS:-%optflags%{?_fmoddir: -I%_fmoddir}}" ; export FCFLAGS
 SRCDIR="$(/usr/bin/pwd)"
 mkdir %{_vpath_builddir}
 pushd %{_vpath_builddir}
-$SRCDIR/bootstrap --prefix=%{_prefix} --datadir=/share/%{name} \
-                  --docdir=/share/doc/%{name} --mandir=/share/man \
+$SRCDIR/bootstrap --prefix=%{_prefix} \
+                  --datadir=/share/%{name} \
+                  --docdir=/share/doc/%{name} \
+                  --mandir=/share/man \
                   --%{?with_bootstrap:no-}system-libs \
                   --parallel="$(echo %{?_smp_mflags} | sed -e 's|-j||g')" \
 %if %{with bundled_rhash}
@@ -321,9 +320,14 @@ $SRCDIR/bootstrap --prefix=%{_prefix} --datadir=/share/%{name} \
                   --sphinx-build=%{_bindir}/false \
 %endif
                   --%{!?with_gui:no-}qt-gui \
-;
+                  -- \
+                  -DCMAKE_C_FLAGS_RELEASE:STRING="-O2 -g -DNDEBUG" \
+                  -DCMAKE_CXX_FLAGS_RELEASE:STRING="-O2 -g -DNDEBUG" \
+                  -DCMAKE_Fortran_FLAGS_RELEASE:STRING="-O2 -g -DNDEBUG" \
+                  -DCMAKE_VERBOSE_MAKEFILE:BOOL=ON \
+                  -DCMAKE_INSTALL_DO_STRIP:BOOL=OFF
 popd
-%make_build -C %{_vpath_builddir} VERBOSE=1
+%make_build -C %{_vpath_builddir}
 
 
 %install
@@ -439,20 +443,16 @@ find %{buildroot}%{_bindir} -type f -or -type l -or -xtype l | \
 %if %{with test}
 %check
 pushd %{_vpath_builddir}
-# CTestTestUpload require internet access
+# CTestTestUpload, BundleUtilities, ExternalProject, and CTest.UpdateGIT require internet access
 # CPackComponentsForAll-RPM-IgnoreGroup failing wih rpm 4.15 - https://gitlab.kitware.com/cmake/cmake/issues/19983
-NO_TEST="CTestTestUpload|CPackComponentsForAll-RPM-IgnoreGroup|CPack_RPM.DEBUGINFO"
+NO_TEST="CTestTestUpload|BundleUtilities|ExternalProject|CTest.UpdateGIT"
+# Likely failing for GCC 12
+NO_TEST="$NO_TEST|CustomCommand|CMakeLib.testCTestResourceAllocator"
+NO_TEST="$NO_TEST|CMakeLib.testCTestResourceSpec|RunCMake.PositionIndependentCode"
 # kwsys.testProcess-{4,5} are flaky on s390x.
 %ifarch s390x
 NO_TEST="$NO_TEST|kwsys.testProcess-4|kwsys.testProcess-5"
 %endif
-
-# RunCMake.PrecompileHeaders test uses precompiled file presumably compiled with different compiler
-# that one of RHEL8 (GCC-8.3.1). See https://bugzilla.redhat.com/show_bug.cgi?id=1721553#c4
-%if 0%{?rhel} && 0%{?rhel} > 7
-NO_TEST="$NO_TEST|RunCMake.PrecompileHeaders"
-%endif
-
 # curl test may fail during bootstrap
 %if %{with bootstrap}
 NO_TEST="$NO_TEST|curl"
@@ -529,47 +529,235 @@ popd
 
 
 %changelog
-* Fri Jul 09 2021 sguelton@redhat.com - 3.20.2-4
-- Fix update (rhbz#1964407)
+* Sat Oct 29 2022 Björn Esser <besser82@fedoraproject.org> - 3.24.2-1
+- cmake-3.24.2
 
-* Thu Jun 17 2021 sguelton@redhat.com - 3.20.2-3
-- Fix rhbz#1964392 and rhbz#1964407
+* Thu Aug 18 2022 Björn Esser <besser82@fedoraproject.org> - 3.24.1-1
+- cmake-3.24.1
 
-* Fri Jun 04 2021 sguelton@redhat.com - 3.20.2-2
-- Minimal libarchive req
+* Fri Aug 05 2022 Leigh Scott <leigh123linux@gmail.com> - 3.24.0-1
+- cmake-3.24.0
 
-* Thu May 20 2021 sguelton@redhat.com - 3.20.2-1
-- Sync with Fedora rawhide. (#1957947)
+* Fri Jul 29 2022 Leigh Scott <leigh123linux@gmail.com> - 3.23.3-1
+- cmake-3.23.3
 
-* Mon Jan 25 2021 Tom Stellard <tstellar@redhat.com> - 3.18.2-9
-- Sync macros from Fedora
+* Wed Jul 20 2022 Fedora Release Engineering <releng@fedoraproject.org> - 3.23.0-0.2.rc2
+- Rebuilt for https://fedoraproject.org/wiki/Fedora_37_Mass_Rebuild
 
-* Wed Oct 28 2020 sguelton@redhat.com - 3.18.2-8
-- External libarchive dependency
+* Wed Feb 23 2022 Björn Esser <besser82@fedoraproject.org> - 3.23.0-0.1.rc2
+- cmake-3.23.0-rc2
+  Fixes rhbz#2052100
 
-* Mon Sep 21 2020 sguelton@redhat.com - 3.18.2-7
-- Call update-desktop-database upon install
+* Tue Jan 25 2022 Björn Esser <besser82@fedoraproject.org> - 3.22.2-1
+- cmake-3.22.2
+  Fixes rhbz#2045074
 
-* Sat Sep 12 2020 sguelton@redhat.com - 3.18.2-6
-- Declare conflict with cmake due to license files
+* Thu Jan 20 2022 Björn Esser <besser82@fedoraproject.org> - 3.22.1-7
+- Rebuilt for https://fedoraproject.org/wiki/Fedora_36_Mass_Rebuild
 
-* Fri Sep 11 2020 sguelton@redhat.com - 3.18.2-5
-- Declare conflict with cmake-doc due to license files
+* Wed Jan 19 2022 Björn Esser <besser82@fedoraproject.org> - 3.22.1-6
+- Add patch to fix compatibility of FortranCInterface with GCC gfortran 12 LTO
+  Fixes rhbz#2041904
+- Skip tests failing with GCC 12
 
-* Fri Sep 11 2020 sguelton@redhat.com - 3.18.2-4
-- Build on all arches
-- Restore license file location
-- Restore previous appdata name
+* Sun Dec 26 2021 Björn Esser <besser82@fedoraproject.org> - 3.22.1-5
+- Backport two patches fixing regressions in FindBoost and FindGLUT
 
-* Fri Sep 11 2020 sguelton@redhat.com - 3.18.2-3
-- Fix bash-completion installation
-- keep license files in base location
+* Fri Dec 17 2021 Björn Esser <besser82@fedoraproject.org> - 3.22.1-4
+- Backport patch to add support for Python >= 3.10 in FindBoost.cmake
 
-* Fri Sep 11 2020 sguelton@redhat.com - 3.18.2-2
-- Declare cmake vs old cmake-doc conflict
+* Thu Dec 16 2021 Björn Esser <besser82@fedoraproject.org> - 3.22.1-3
+- Backport patch to add Boost 1.78 support
 
-* Thu Sep 10 2020 sguelton@redhat.com - 3.18.2-1
-- Update to cmake-3.18.2
+* Thu Dec 16 2021 Tomáš Hrnčiar <thrnciar@redhat.com> - 3.22.1-2
+- Backport patch to add Python 3.11 support
+
+* Tue Dec 07 2021 Björn Esser <besser82@fedoraproject.org> - 3.22.1-1
+- cmake-3.22.1
+  Fixes rhbz#2029974
+
+* Thu Dec 02 2021 Stephan Bergmann <sbergman@redhat.com> - 3.22.0-4
+- Fixes RPATH_CHANGE fails when shared object is a GNU ld script
+
+* Wed Dec 01 2021 Björn Esser <besser82@fedoraproject.org> - 3.22.0-3
+- Update fix for rhbz#2027118 with upstream solution
+
+* Sun Nov 28 2021 Björn Esser <besser82@fedoraproject.org> - 3.22.0-2
+- Add patch to partially revert incompatible changes in GNUInstallDirs.cmake
+  Fixes rhbz#2027118
+
+* Thu Nov 18 2021 Rex Dieter <rdieter@fedoraproject.org> - 3.22.0-1
+- cmake-3.22.0 (#2024712)
+
+* Fri Nov 12 2021 Björn Esser <besser82@fedoraproject.org> - 3.22.0-0.6.rc3
+- cmake-3.22.0-rc3
+  Fixes rhbz#2022785
+
+* Wed Nov 03 2021 Björn Esser <besser82@fedoraproject.org> - 3.22.0-0.5.rc2
+- Disable bootstrap build for jsoncpp
+
+* Wed Nov 03 2021 Björn Esser <besser82@fedoraproject.org> - 3.22.0-0.4.rc2
+- Rebuild (jsoncpp)
+
+* Thu Oct 28 2021 Björn Esser <besser82@fedoraproject.org> - 3.22.0-0.3.rc2
+- cmake-3.22.0-rc2
+  Fixes rhbz#2018235
+- Remove debug compiler flag in macros.cmake (CMAKE_Fortran_FLAGS_RELEASE)
+  Fixes rhbz#2017942
+
+* Thu Oct 28 2021 Björn Esser <besser82@fedoraproject.org> - 3.22.0-0.2.rc1
+- Revert previous changes to macros.cmake (-O2 -g)
+  Fixes rhbz#2017942
+
+* Thu Oct 14 2021 Björn Esser <besser82@fedoraproject.org> - 3.22.0-0.1.rc1
+- cmake-3.22.0-rc1
+  Fixes rhbz#2014190
+- Do not build non-lto objects to reduce build time significantly
+- Explicitly force optimization level 2 and debuginfo for release builds
+
+* Mon Sep 20 2021 Björn Esser <besser82@fedoraproject.org> - 3.21.3-1
+- cmake-3.21.3
+  Fixes rhbz#2006054
+
+* Wed Aug 25 2021 Björn Esser <besser82@fedoraproject.org> - 3.21.2-1
+- cmake-3.21.2
+  Fixes rhbz#1997708
+
+* Tue Jul 27 2021 Björn Esser <besser82@fedoraproject.org> - 3.21.1-1
+- cmake-3.21.1
+  Fixes rhbz#1986449
+
+* Wed Jul 21 2021 Fedora Release Engineering <releng@fedoraproject.org> - 3.21.0-6
+- Rebuilt for https://fedoraproject.org/wiki/Fedora_35_Mass_Rebuild
+
+* Thu Jul 15 2021 Björn Esser <besser82@fedoraproject.org> - 3.21.0-5
+- cmake-3.21.0
+
+* Thu Jul 08 2021 Björn Esser <besser82@fedoraproject.org> - 3.21.0-4.rc3
+- cmake-3.21.0-rc3
+
+* Mon Jul 05 2021 Björn Esser <besser82@fedoraproject.org> - 3.21.0-3.rc2
+- cmake-3.21.0-rc2
+- Drop libdl patch for glibc >= 2.34, as it is upstreamed
+
+* Tue Jun 29 2021 Björn Esser <besser82@fedoraproject.org> - 3.21.0-2.rc1
+- Rebuilt with upstreamed cmake-3.20.4-glibc_libdl.patch
+
+* Wed Jun 23 2021 Björn Esser <besser82@fedoraproject.org> - 3.21.0-1.rc1
+- cmake-3.21.0-rc1 (#1975377)
+
+* Mon Jun 21 2021 Björn Esser <besser82@fedoraproject.org> - 3.20.5-1
+- cmake-3.20.5 (#1942118)
+
+* Fri Jun 18 2021 Rex Dieter <rdieter@fedoraproject.org> - 3.20.4-1
+- cmake-3.20.4 (#1942118)
+- workaround libdl-related FTBFS (#1972535)
+
+* Sun May 30 2021 Rex Dieter <rdieter@fedoraproject.org> - 3.20.3-1
+- cmake-3.20.3
+
+* Thu Apr 29 2021 Rex Dieter <rdieter@fedoraproject.org> - 3.20.2-1
+- cmake-3.20.2 (#1942118)
+- bash-completion fixes (#1924340)
+- Release build type optimization options differ from upstream package (#1751155)
+- parse parallel build from %%_smp_mflags instead of _NPROCESSORS_ONLN
+- drop old dist references (rhel6)
+
+* Mon Mar 15 2021 Rex Dieter <rdieter@fedoraproject.org> - 3.19.7-1
+- cmake-3.19.7
+
+* Thu Feb 25 2021 Rex Dieter <rdieter@fedoraproject.org> - 3.19.6-2
+- cmake-3.19.6
+
+* Sat Feb 06 2021 Rex Dieter <rdieter@fedoraproject.org> - 3.19.4-2
+- CMake warning when searching for Boost 1.75 (#1925355)
+
+* Thu Jan 28 2021 Rex Dieter <rdieter@fedoraproject.org> - 3.19.4-1
+- cmake-3.19.4
+
+* Tue Jan 26 2021 Fedora Release Engineering <releng@fedoraproject.org> - 3.19.3-2
+- Rebuilt for https://fedoraproject.org/wiki/Fedora_34_Mass_Rebuild
+
+* Wed Jan 13 2021 Rex Dieter <rdieter@fedoraproject.org> - 3.19.3-1
+- cmake-3.19.3
+
+* Mon Jan 11 2021 Cristian Morales Vega <christian.morales.vega@gmail.com> - 3.19.2-1
+- Update to 3.19.2
+
+* Tue Dec 15 2020 Tom Stellard <tstellar@redhat.com> - 3.18.4-4
+- Update BuildRequires for eln
+
+* Fri Nov 20 2020 Neal Gompa <ngompa13@gmail.com> - 3.18.4-3
+- Ensure CMake does not strip binaries with package builds
+
+* Mon Nov 09 2020 Miro Hrončok <mhroncok@redhat.com> - 3.18.4-2
+- Add support for Python 3.10
+
+* Tue Oct 13 2020 Björn Esser <besser82@fedoraproject.org> - 3.18.4-1
+- Update to 3.18.4
+
+* Wed Sep 30 2020 Björn Esser <besser82@fedoraproject.org> - 3.18.3-1
+- Update to 3.18.3
+- Explicitly require make
+- Add patch to support FlexiBLAS
+
+* Tue Sep 29 2020 Christoph Junghans <junghans@votca.org> - 3.18.2-2
+- Make %ctest non-verbose by default
+
+* Thu Aug 20 2020 Björn Esser <besser82@fedoraproject.org> - 3.18.2-1
+- Update to 3.18.2
+
+* Sat Aug 01 2020 Björn Esser <besser82@fedoraproject.org> - 3.18.1-1
+- Update to 3.18.1
+
+* Wed Jul 29 2020 Orion Poplawski <orion@nwra.com> - 3.18.0-5
+- Handle arguments for ctest3 macro
+
+* Mon Jul 27 2020 Fedora Release Engineering <releng@fedoraproject.org> - 3.18.0-4
+- Rebuilt for https://fedoraproject.org/wiki/Fedora_33_Mass_Rebuild
+
+* Wed Jul 22 2020 Björn Esser <besser82@fedoraproject.org> - 3.18.0-3
+- Default to --verbose for ctest as well
+
+* Sun Jul 19 2020 Neal Gompa <ngompa13@gmail.com> - 3.18.0-2
+- Make in-source builds behave like before
+
+* Sat Jul 18 2020 Igor Raits <ignatenkobrain@fedoraproject.org> - 3.18.0-1.1
+- Enable out-of-source builds by default
+
+* Thu Jul 16 2020 Björn Esser <besser82@fedoraproject.org> - 3.18.0-1
+- Update to 3.18.0
+
+* Sat Jul 04 2020 Björn Esser <besser82@fedoraproject.org> - 3.18.0-0.8.rc3
+- Update to 3.18.0-rc3
+
+* Fri Jul 03 2020 Neal Gompa <ngompa13@gmail.com> - 3.18.0-0.7.rc2
+- Switch to implementation that is backwards compatible to older RPM
+- Change control macro for in-source/out-of-source to %%__cmake_in_source_build
+
+* Fri Jul 03 2020 Igor Raits <ignatenkobrain@fedoraproject.org> - 3.18.0-0.6.rc2
+- Add out-of-source builds controlled by a macro (%%__cmake_out_of_source_build)
+
+* Wed Jul 01 2020 Igor Raits <ignatenkobrain@fedoraproject.org> - 3.18.0-0.5.rc2
+- Undo out-of-source-builds
+
+* Tue Jun 30 2020 Tom Callaway <spot@fedoraproject.org> - 3.18.0-0.4.rc2
+- fix FindLua to support lua 5.4
+
+* Mon Jun 29 2020 Björn Esser <besser82@fedoraproject.org> - 3.18.0-0.3.rc2
+- Apply change: CMake to do out-of-source builds (#1852036)
+
+* Sat Jun 20 2020 Björn Esser <besser82@fedoraproject.org> - 3.18.0-0.2.rc2
+- Update to 3.18.0-rc2
+
+* Fri Jun 12 2020 Björn Esser <besser82@fedoraproject.org> - 3.18.0-0.1.rc1
+- Update to 3.18.0-rc1
+
+* Sat May 30 2020 Björn Esser <besser82@fedoraproject.org> - 3.17.3-2
+- Rebuild (jsoncpp)
+
+* Fri May 29 2020 Björn Esser <besser82@fedoraproject.org> - 3.17.3-1
+- Update to cmake-3.17.3
 
 * Tue Apr 28 2020 Björn Esser <besser82@fedoraproject.org> - 3.17.2-1
 - Update to cmake-3.17.2
