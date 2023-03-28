@@ -65,7 +65,7 @@
 %{?rcsuf:%global versuf -%{rcsuf}}
 
 # For handling bump release by rpmdev-bumpspec and mass rebuild
-%global baserelease 4
+%global baserelease 5
 
 # Uncomment if building for EPEL
 #global name_suffix %%{major_version}
@@ -109,6 +109,9 @@ Patch102:       %{name}-mingw-dl.patch
 # memory-hungry tests when building on koji builders with *lots* of cores
 # so limit it to some reasonable number (4)
 Patch103:       cmake-3.20-CPACK_THREADS.patch
+
+# rhbz#2162696
+Patch105:	0001-Tests-Explicitly-allow-usage-of-git-file-based-proto.patch
 
 # Patch for renaming on EPEL
 %if 0%{?name_suffix:1}
@@ -529,6 +532,9 @@ popd
 
 
 %changelog
+* Tue Jan 31 2023 Tom Stellard <tstellar@redhat.com> - 3.20.2-5
+- Fix test case broken by git fix for CVE-2022-39253
+
 * Fri Jul 09 2021 sguelton@redhat.com - 3.20.2-4
 - Fix update (rhbz#1964407)
 
