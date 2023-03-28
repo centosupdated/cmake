@@ -65,7 +65,7 @@
 %{?rcsuf:%global versuf -%{rcsuf}}
 
 # For handling bump release by rpmdev-bumpspec and mass rebuild
-%global baserelease 7
+%global baserelease 8
 
 # Uncomment if building for EPEL
 #global name_suffix %%{major_version}
@@ -111,6 +111,9 @@ Patch102:       %{name}-mingw-dl.patch
 Patch103:       cmake-3.20-CPACK_THREADS.patch
 # see rhbz#1975096
 Patch104:       cmake-3.20.4-glibc_libdl.patch
+
+# rhbz#2162696
+Patch105:	0001-Tests-Explicitly-allow-usage-of-git-file-based-proto.patch
 
 # Patch for renaming on EPEL
 %if 0%{?name_suffix:1}
@@ -531,6 +534,9 @@ popd
 
 
 %changelog
+* Tue Jan 31 2023 Tom Stellard <tstellar@redhat.com> - 3.20.2-8
+- Fix test case broken by git fix for CVE-2022-39253
+
 * Mon Aug 09 2021 Mohan Boddu <mboddu@redhat.com> - 3.20.2-7
 - Rebuilt for IMA sigs, glibc 2.34, aarch64 flags
   Related: rhbz#1991688
